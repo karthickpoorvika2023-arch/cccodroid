@@ -28,9 +28,11 @@ public final class PrivateBackupService extends Service {
         Tr.init(this);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("private-backup", Tr.t("导入并恢复私有备份"), NotificationManager.IMPORTANCE_LOW));
+        int icId = getResources().getIdentifier("ic_launcher", "mipmap", getPackageName());
+        android.graphics.Bitmap ic = icId != 0 ? android.graphics.BitmapFactory.decodeResource(getResources(), icId) : null;
         Notification n = new Notification.Builder(this, "private-backup")
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+            .setLargeIcon(ic)
             .setContentTitle("My Claude").setContentText(Tr.t("正在切换恢复后的私有数据…")).setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(94, n, 0x40000000 /* FOREGROUND_SERVICE_TYPE_SPECIAL_USE */);
         else startForeground(94, n);

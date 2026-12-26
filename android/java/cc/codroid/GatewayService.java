@@ -152,7 +152,7 @@ public class GatewayService extends Service {
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CH, "My Claude", NotificationManager.IMPORTANCE_LOW));
             Notification n = new Notification.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                .setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+                .setLargeIcon(launcherIcon())
                 .setContentTitle("My Claude").setContentText("My Claude").setOngoing(true).build();
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, 0x40000000); else startForeground(1, n);
             stopSelf(); return;
@@ -1044,6 +1044,11 @@ public class GatewayService extends Service {
         getSystemService(NotificationManager.class).notify(1, note(text));
     }
 
+    private android.graphics.Bitmap launcherIcon() {
+        int id = getResources().getIdentifier("ic_launcher", "mipmap", getPackageName());
+        return id != 0 ? android.graphics.BitmapFactory.decodeResource(getResources(), id) : null;
+    }
+
     private Notification note(String text) {
         PendingIntent open = PendingIntent.getActivity(this, 0,
             new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -1053,7 +1058,7 @@ public class GatewayService extends Service {
             PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
+            .setLargeIcon(launcherIcon())
             .setContentTitle("My Claude")
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
