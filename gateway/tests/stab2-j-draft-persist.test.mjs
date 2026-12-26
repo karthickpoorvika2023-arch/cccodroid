@@ -70,8 +70,8 @@ test("UIFS-008 文件面板 / 查看器插入：要排一次草稿落盘", () =>
 });
 
 test("UIFS-008 其它程序性入口同一行链路上有落盘调用（源码锚点）", () => {
-  // 重发：消息操作菜单把原文放回输入框
-  assert.match(src02, /if \(a === "resend"\) \{ inputEl\.value = text; autoGrow\(\); inputEl\.focus\(\); draftPersistSoon\(\); \}/,
+  // 重发：消息操作菜单把正文和附件拆开回填，并落盘
+  assert.match(src02, /if \(a === "resend"\) \{[\s\S]{0,1200}draftPersistSoon\(\);/,
     "重发入口要落盘");
   // 回退 / 撤销：300ms 后把原文回填到目标会话
   assert.match(src03, /inputEl\.value = userText; autoGrow\(\); inputEl\.focus\(\); draftPersistSoon\(\); return;/,
