@@ -61,6 +61,25 @@
   <div id="perm-bar" class="hidden" role="status"></div>
   <!-- 当前会话的 /goal 目标进度与后台任务（见 app.js renderRunStrip） -->
   <div id="run-strip" class="hidden" role="status"></div>
+  <!-- Live voice recording bar -->
+  <div id="voice-rec-bar" class="hidden" role="status">
+    <span class="vr-dot"></span>
+    <span id="vr-time">0:00</span>
+    <span class="vr-label">Recording voice…</span>
+    <button id="vr-cancel" type="button" class="vr-btn">Cancel</button>
+    <button id="vr-stop" type="button" class="vr-btn vr-primary">Attach</button>
+  </div>
+  <!-- Two-mode voice menu (Voice to text / Record voice) -->
+  <div id="voice-menu" class="hidden" role="menu" aria-label="Voice options">
+    <button id="vm-text" type="button" class="vm-item" role="menuitem">
+      <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/></svg>
+      <span><b>Voice to text</b><small>Speak and type into box</small></span>
+    </button>
+    <button id="vm-rec" type="button" class="vm-item" role="menuitem">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>
+      <span><b>Record voice</b><small>Save &amp; attach audio file</small></span>
+    </button>
+  </div>
   <div id="composer-inner">
         <button id="btn-plus" class="mini-btn" aria-label="更多" data-i18n-attr="aria-label">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -72,6 +91,9 @@
     <!-- 忙碌且输入框有字时才出现：打断当前 + 立刻发这条 -->
         <button id="btn-interject" class="hidden" aria-label="插话" title="插话（追加到当前轮次）" data-i18n-attr="aria-label,title">
       <svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11l-1 8.5L18.5 10H12l1-8z"/></svg>
+    </button>
+        <button id="btn-mic" class="mini-btn" type="button" aria-label="Voice" title="Voice">
+      <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/></svg>
     </button>
         <button id="btn-send" aria-label="发送" data-i18n-attr="aria-label">
       <svg viewBox="0 0 24 24" class="ico-send"><path d="M4 12l16-8-6 16-3-6-7-2z"/></svg>

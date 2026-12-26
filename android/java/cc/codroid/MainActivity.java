@@ -232,6 +232,10 @@ public class MainActivity extends Activity {
     static final int REQ_DEVKIT = 10;
     static final int REQ_CAMERA = 11;     // 7 网页选文件、8 保存到、9 浏览器窗格选文件、10 首装选工具包
     static final int REQ_WEB_FILE = 12;
+    static final int REQ_SPEECH = 14;
+    static final int REQ_MIC_PERM = 15;
+    private android.media.MediaRecorder voiceRec;
+    private File voiceFile;
     static int webFileRequest(boolean webFile) { return webFile ? REQ_WEB_FILE : 7; }
     /** 首装选本地文件时，boot 线程在这等系统文件选择器回来；null = 是更新卡片发起的 */
     private volatile CountDownLatch pickWait;
@@ -302,6 +306,7 @@ public class MainActivity extends Activity {
         // 静态回调里捕获的本界面（新界面 showWeb 时会换成它自己的，这里只清还指着自己的）
         ui.removeCallbacksAndMessages(null);
         closePane(false);
+        releaseVoiceRecorder(true);
         if (fileCb != null) { try { fileCb.onReceiveValue(null); } catch (Exception ignored) {} fileCb = null; }
         if (web != null) { try { ((android.view.ViewGroup) web.getParent()).removeView(web); } catch (Exception ignored) {} web.destroy(); web = null; }
         if (Env.onBoot == myOnBoot) Env.onBoot = null;
@@ -315,6 +320,10 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         if (code == 1) boot();   // 没给也照样跑：工作区退回私有目录
         else if (code == 2 && booted) askAllFiles();   // 通知权限问完，接着问共享存储（两个系统框别叠在一起）
+        else if (code == REQ_MIC_PERM) {
+            if (r != null && r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startVoiceRecordNow();
+            else voiceStateJs("denied", "");
+        }
     }
 
     private boolean askedNotifySession = false;
@@ -2314,6 +2323,15 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface public void saveAs(String k, String path, String name, String mime) { if (!Env.bridgeOk(k)) return;
                 ui.post(() -> startSaveAs(path, name, mime));
             }
+            @android.webkit.JavascriptInterface public void startVoiceText(String k) { if (!Env.bridgeOk(k)) return;
+                ui.post(MainActivity.this::launchVoiceText);
+            }
+            @android.webkit.JavascriptInterface public void startVoiceRecord(String k) { if (!Env.bridgeOk(k)) return;
+                ui.post(MainActivity.this::requestAndRecordVoice);
+            }
+            @android.webkit.JavascriptInterface public void stopVoiceRecord(String k, boolean cancel) { if (!Env.bridgeOk(k)) return;
+                ui.post(() -> stopVoiceRecordNow(cancel));
+            }
         }, "CCApp");
         // 兜底：没走 saveAs 的下载链接（<a download> 指向本机网关的 /api/file）也改成「保存到」
         web.setDownloadListener((url, ua, cd, mime, len) -> {
@@ -2814,6 +2832,98 @@ public class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript(guarded("__ccSaved", "window.__ccSaved&&__ccSaved(" + ok + "," + org.json.JSONObject.quote(msg) + ")"), null);
     }
 
+    // ── Voice input (Speech-to-text & Audio recording attached to composer) ──
+    private void voiceStateJs(String st, String msg) {
+        if (web != null) web.evaluateJavascript(guarded("__ccVoiceState",
+            "window.__ccVoiceState&&__ccVoiceState(" + org.json.JSONObject.quote(st) + "," + org.json.JSONObject.quote(msg == null ? "" : msg) + ")"), null);
+    }
+    private void voiceTextJs(String text) {
+        if (web != null) web.evaluateJavascript(guarded("__ccVoiceText",
+            "window.__ccVoiceText&&__ccVoiceText(" + org.json.JSONObject.quote(text == null ? "" : text) + ")"), null);
+    }
+    private void launchVoiceText() {
+        try {
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak now…");
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            startActivityForResult(i, REQ_SPEECH);
+        } catch (android.content.ActivityNotFoundException e) {
+            voiceStateJs("nospeech", "");
+        } catch (Exception e) {
+            voiceStateJs("error", e.getMessage());
+        }
+    }
+    private void requestAndRecordVoice() {
+        if (voiceRec != null) { stopVoiceRecordNow(false); return; }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM);
+            return;
+        }
+        startVoiceRecordNow();
+    }
+    private void startVoiceRecordNow() {
+        releaseVoiceRecorder(true);
+        try {
+            File dir = new File(env.workspace(), "uploads");
+            dir.mkdirs();
+            String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
+            File out = new File(dir, "voice_" + ts + ".m4a");
+            android.media.MediaRecorder r = Build.VERSION.SDK_INT >= 31
+                ? new android.media.MediaRecorder(this)
+                : new android.media.MediaRecorder();
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            r.setAudioSamplingRate(44100);
+            r.setAudioEncodingBitRate(96000);
+            r.setOutputFile(out.getAbsolutePath());
+            r.prepare();
+            r.start();
+            voiceRec = r;
+            voiceFile = out;
+            voiceStateJs("recording", "");
+        } catch (Exception e) {
+            releaseVoiceRecorder(true);
+            voiceStateJs("error", e.getMessage());
+        }
+    }
+    private void stopVoiceRecordNow(boolean cancel) {
+        if (voiceRec == null) { voiceStateJs("idle", ""); return; }
+        File out = voiceFile;
+        boolean ok = false;
+        try {
+            voiceRec.stop();
+            ok = true;
+        } catch (RuntimeException ignored) {
+            ok = false;
+        } finally {
+            try { voiceRec.release(); } catch (Exception ignored) {}
+            voiceRec = null;
+            voiceFile = null;
+        }
+        if (cancel || out == null) {
+            if (out != null) out.delete();
+            voiceStateJs("idle", "");
+            return;
+        }
+        if (!ok || !out.isFile() || out.length() < 1024) {
+            out.delete();
+            voiceStateJs("tooshort", "");
+            return;
+        }
+        toPage("ccapp-attach", out.getPath());
+        voiceStateJs("attached", "");
+    }
+    private void releaseVoiceRecorder(boolean deleteFile) {
+        if (voiceRec != null) {
+            try { voiceRec.stop(); } catch (Exception ignored) {}
+            try { voiceRec.release(); } catch (Exception ignored) {}
+            voiceRec = null;
+        }
+        if (deleteFile && voiceFile != null) { voiceFile.delete(); voiceFile = null; }
+    }
+
     // ── 嵌入式浏览器窗格 ──
     private void openPane(String url) {
         if (web == null) return;
@@ -2901,6 +3011,15 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == PrivateBackup.REQ_EXPORT || req == PrivateBackup.REQ_IMPORT) { PrivateBackup.onResult(this, req, res, data); return; }
+        if (req == REQ_SPEECH) {
+            if (res == RESULT_OK && data != null) {
+                java.util.ArrayList<String> list = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+                if (list != null && !list.isEmpty() && list.get(0) != null && !list.get(0).trim().isEmpty()) {
+                    voiceTextJs(list.get(0).trim());
+                }
+            }
+            return;
+        }
         if (req == 9) { if (pane != null) pane.onResult(res, data); return; }
         if (req == REQ_DEVKIT) {
             Uri u = res == RESULT_OK && data != null ? data.getData() : null;

@@ -939,3 +939,89 @@
     await uploadFiles(e.dataTransfer.files);
   });
 
+  // ── Voice button (2 modes: Voice to text / Record & attach audio) ──
+  const micBtn = $("btn-mic");
+  const voiceMenu = $("voice-menu");
+  const voiceBar = $("voice-rec-bar");
+  const vrTime = $("vr-time");
+  let voiceRecording = false;
+  let voiceTimer = null;
+  let voiceStartedAt = 0;
+
+  function fmtVoiceTime(sec) {
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return m + ":" + String(s).padStart(2, "0");
+  }
+  function closeVoiceMenu() { if (voiceMenu) voiceMenu.classList.add("hidden"); }
+  function stopVoiceUi() {
+    voiceRecording = false;
+    if (voiceTimer) { clearInterval(voiceTimer); voiceTimer = null; }
+    if (voiceBar) voiceBar.classList.add("hidden");
+    if (micBtn) micBtn.classList.remove("recording");
+  }
+  function startVoiceUi() {
+    voiceRecording = true;
+    voiceStartedAt = Date.now();
+    if (vrTime) vrTime.textContent = "0:00";
+    if (voiceBar) voiceBar.classList.remove("hidden");
+    if (micBtn) micBtn.classList.add("recording");
+    if (voiceTimer) clearInterval(voiceTimer);
+    voiceTimer = setInterval(() => {
+      if (vrTime) vrTime.textContent = fmtVoiceTime((Date.now() - voiceStartedAt) / 1000);
+    }, 500);
+  }
+  if (micBtn && voiceMenu) {
+    micBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (voiceRecording) {
+        if (window.CCApp && window.CCApp.stopVoiceRecord) window.CCApp.stopVoiceRecord(false);
+        return;
+      }
+      voiceMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      if (!voiceMenu.classList.contains("hidden") && !voiceMenu.contains(e.target) && e.target !== micBtn && !micBtn.contains(e.target)) {
+        closeVoiceMenu();
+      }
+    });
+    $("vm-text")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeVoiceMenu();
+      if (window.CCApp && window.CCApp.startVoiceText) window.CCApp.startVoiceText();
+      else toast("Voice to text is available in the Android app", true);
+    });
+    $("vm-rec")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeVoiceMenu();
+      if (window.CCApp && window.CCApp.startVoiceRecord) window.CCApp.startVoiceRecord();
+      else toast("Voice recording is available in the Android app", true);
+    });
+    $("vr-cancel")?.addEventListener("click", () => {
+      if (window.CCApp && window.CCApp.stopVoiceRecord) window.CCApp.stopVoiceRecord(true);
+      else stopVoiceUi();
+    });
+    $("vr-stop")?.addEventListener("click", () => {
+      if (window.CCApp && window.CCApp.stopVoiceRecord) window.CCApp.stopVoiceRecord(false);
+      else stopVoiceUi();
+    });
+  }
+  window.__ccVoiceText = guardHook("__ccVoiceText", (text) => {
+    text = String(text || "").trim();
+    if (!text) return;
+    const cur = inputEl.value;
+    inputEl.value = cur ? (/\s$/.test(cur) ? cur + text : cur + " " + text) : text;
+    autoGrow();
+    try { inputEl.dispatchEvent(new Event("input", { bubbles: true })); } catch {}
+    try { inputEl.focus(); inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); } catch {}
+    toast("Voice text added");
+  });
+  window.__ccVoiceState = guardHook("__ccVoiceState", (st, msg) => {
+    if (st === "recording") { startVoiceUi(); return; }
+    stopVoiceUi();
+    if (st === "attached") toast("Voice recording attached");
+    else if (st === "denied") toast("Microphone permission denied", true);
+    else if (st === "nospeech") toast("Voice recognition not available on this device", true);
+    else if (st === "tooshort") toast("Recording too short — hold/speak a little longer", true);
+    else if (st === "error") toast(msg || "Voice error", true);
+  });
+
