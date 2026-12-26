@@ -90,23 +90,23 @@ jobs:
           export CC_ANDROID="$ANDROID_SDK_ROOT/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           export JAVAC=javac D8="$BT/d8" AAPT2="$BT/aapt2" ANDROID_JAR="$ANDROID_SDK_ROOT/platforms/$PLATFORM/android.jar"
           export SIGN=apksigner APKSIGNER="$BT/apksigner" ZIPALIGN="$BT/zipalign"
-          TARGET_SDK=36 sh scripts/build.sh && mv dist/cccodroid.apk dist/cccodroid-36.apk
-          sh scripts/build.sh
+          VC=$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)
+          NUM=$(printf "%02d" $((VC - 159)))
+          APK_NAME="MyClaude-${NUM}.apk"
+          TARGET_SDK=36 sh scripts/build.sh && mv dist/cccodroid.apk "dist/$APK_NAME"
           rm -f "$RUNNER_TEMP/key.json"
           EXPECT=9e2f6d5e9393f599d2ad20ef5fc0d83f20f0be026eae54d5d6263d370b279a9d
-          for a in dist/cccodroid.apk dist/cccodroid-36.apk; do
-            got=$("$BT/apksigner" verify --print-certs "$a" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
-            echo "$a  $got"
-            if [ "$SIGNED" = release ] && [ "$got" != "$EXPECT" ]; then echo "::error::$a signing cert mismatch ($got)"; exit 1; fi
-          done
+          got=$("$BT/apksigner" verify --print-certs "dist/$APK_NAME" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          echo "$APK_NAME  $got"
+          if [ "$SIGNED" = release ] && [ "$got" != "$EXPECT" ]; then echo "::error::$APK_NAME signing cert mismatch ($got)"; exit 1; fi
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          echo "REL_NUM=$NUM" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: cccodroid-${{ env.SIGNED }}-${{ env.SHORT_SHA }}
-          path: |
-            dist/cccodroid.apk
-            dist/cccodroid-36.apk
+          name: MyClaude-${{ env.REL_NUM }}-${{ env.SHORT_SHA }}
+          path: dist/${{ env.APK_NAME }}
           retention-days: 30
 
       - name: Publish direct APK release
@@ -114,14 +114,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VC=$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)
-          VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml | head -1)
-          TAG="my-claude-${VN}-b${VC}"
+          TAG="my-claude-${REL_NUM}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/cccodroid.apk dist/cccodroid-36.apk --clobber
+            gh release upload "$TAG" "dist/$APK_NAME" --clobber
           else
-            gh release create "$TAG" dist/cccodroid.apk dist/cccodroid-36.apk \
-              --title "My Claude v${VN} (build ${VC})" \
-              --notes "Direct APK install/update for build ${VC} (${GITHUB_SHA::7})." \
+            gh release create "$TAG" "dist/$APK_NAME" \
+              --title "My Claude ${REL_NUM}" \
+              --notes "Direct APK install/update: ${APK_NAME} (${GITHUB_SHA::7})." \
               --latest
           fi
