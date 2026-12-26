@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
         if (PrivateBackup.hasPending(this)) {
             backupRecoveryInFlight = true;
             TextView waiting = new TextView(this); waiting.setPadding(48, 96, 48, 48);
-            waiting.setText("cccodroid\n\n正在完成上次数据恢复，请稍候…");
+            waiting.setText("My Claude\n\n正在完成上次数据恢复，请稍候…");
             setContentView(waiting);
             new Thread(() -> {
                 boolean r = false; Exception failure = null;

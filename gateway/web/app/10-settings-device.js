@@ -192,7 +192,7 @@
     privPoll = setTimeout(() => { if (setVisible("device", visit)) loadPriv(); }, ms);
   }
   // 经 priv 执行过的命令（谁发起、命令、退出码、用时）。再点一次收起
-  const privBy = (k) => ({ claude: "Claude", terminal: t("终端"), gateway: "cccodroid", "cc-mem": t("内存管家"), other: t("其他") })[k] || k;
+  const privBy = (k) => ({ claude: "Claude", terminal: t("终端"), gateway: "My Claude", "cc-mem": t("内存管家"), other: t("其他") })[k] || k;
   async function togglePrivAudit() {
     const box = $("priv-audit");
     if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }

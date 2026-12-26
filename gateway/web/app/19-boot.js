@@ -198,7 +198,7 @@
         return;
       }
       if (s.uiTag) uiTag = s.uiTag;
-      if (s.product && document.title !== s.product) document.title = s.product;
+      if (s.product) { const title = s.product === "cccodroid" ? "My Claude" : s.product; if (document.title !== title) document.title = title; }
       // 接口换了（或第一次拿到状态）：顶栏的额度 / 余额跟着换
       if (!QB.cur || QB.cur.id !== s.provider || QB.cur.login !== (s.keyMode === "login")) {
         if ((QB.cur ? QB.cur.id : qbLast && qbLast.id) !== s.provider) qbPaint({ text: "", lvl: 0 });   // 先画的是别家的：撤掉，等新的

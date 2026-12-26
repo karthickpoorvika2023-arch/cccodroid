@@ -242,7 +242,7 @@
     $("acct-name").textContent = profName();
     $("acct-sub").textContent = provName(s);
     paintProf();
-    if (s.product) $("side-title").textContent = s.product;
+    if (s.product) $("side-title").textContent = s.product === "cccodroid" ? "My Claude" : s.product;
     // 登录与否先用 /api/status 的 auth 定（退出登录后菜单马上换回「登录账户」）；
     // 邮箱和额度再问 /api/login/status。问不出（unknown）时不动上次的判断（0.6.9 审计 195-G.3）
     if (s.keyMode === "login" && s.auth && !s.auth.unknown) acctLogged = !!s.auth.loggedIn;
