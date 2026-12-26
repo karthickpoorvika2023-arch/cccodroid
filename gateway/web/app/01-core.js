@@ -1162,9 +1162,99 @@ if (/[?&](t|k)=/.test(location.search) || /[#&]k=/.test(location.hash)) history.
     }
   }
 
-  // ── 图片查看器 ────────────────────────────────────────────────────
+  // ── 图片查看器（带 Crop / +Crop / White / Color / Blur / Save / Share / Open） ──
+  const lbImg = $("lightbox-img");
+  const lbCanvas = $("lightbox-canvas");
+  const lbEditBar = $("lb-edit-bar");
+  const lbSel = $("lb-sel");
+  let lbEditing = false, lbTool = "crop", lbHistory = [], lbStack = [], lbOrigImg = null, lbDrag = null;
+
+  function lbPushUndo() {
+    if (!lbCanvas || !lbCanvas.width) return;
+    const c = document.createElement("canvas");
+    c.width = lbCanvas.width; c.height = lbCanvas.height;
+    c.getContext("2d").drawImage(lbCanvas, 0, 0);
+    lbHistory.push(c);
+    if (lbHistory.length > 15) lbHistory.shift();
+  }
+  function lbRestoreCanvas(srcCanvas) {
+    lbCanvas.width = srcCanvas.width; lbCanvas.height = srcCanvas.height;
+    lbCanvas.getContext("2d").drawImage(srcCanvas, 0, 0);
+  }
+  function lbResetToOrig() {
+    if (!lbOrigImg) return;
+    lbCanvas.width = lbOrigImg.naturalWidth || lbOrigImg.width;
+    lbCanvas.height = lbOrigImg.naturalHeight || lbOrigImg.height;
+    lbCanvas.getContext("2d").drawImage(lbOrigImg, 0, 0);
+    lbHistory = []; lbStack = [];
+    const sb = $("lb-stack"); if (sb) sb.textContent = "+Crop";
+  }
+  function lbSetEditing(on) {
+    lbEditing = !!on;
+    lbEditBar?.classList.toggle("hidden", !lbEditing);
+    lbImg.classList.toggle("hidden", lbEditing);
+    lbCanvas?.classList.toggle("hidden", !lbEditing);
+    $("lightbox-edit")?.classList.toggle("on", lbEditing);
+    lbSel?.classList.add("hidden");
+    if (lbEditing && lbImg.complete && lbImg.naturalWidth) {
+      lbOrigImg = lbImg;
+      lbResetToOrig();
+    }
+  }
+  function lbCanvasRect(ev) {
+    const r = lbCanvas.getBoundingClientRect();
+    const sx = lbCanvas.width / r.width, sy = lbCanvas.height / r.height;
+    const cx = Math.max(0, Math.min(r.width, ev.clientX - r.left));
+    const cy = Math.max(0, Math.min(r.height, ev.clientY - r.top));
+    return { dx: cx, dy: cy, ix: cx * sx, iy: cy * sy, r };
+  }
+  function lbApplyBlur(ctx, x, y, w, h) {
+    const rw = Math.max(1, Math.round(w)), rh = Math.max(1, Math.round(h));
+    const rx = Math.max(0, Math.round(x)), ry = Math.max(0, Math.round(y));
+    const px = Math.max(8, Math.round(Math.min(lbCanvas.width, lbCanvas.height) / 45));
+    const tmp = document.createElement("canvas");
+    tmp.width = Math.max(1, Math.round(rw / px));
+    tmp.height = Math.max(1, Math.round(rh / px));
+    const tc = tmp.getContext("2d");
+    tc.imageSmoothingEnabled = true;
+    tc.drawImage(lbCanvas, rx, ry, rw, rh, 0, 0, tmp.width, tmp.height);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, rx, ry, rw, rh);
+    ctx.restore();
+  }
+  function lbCombineStack() {
+    if (!lbStack.length) return;
+    const gap = 12;
+    const maxH = Math.max(...lbStack.map((c) => c.height));
+    const totalW = lbStack.reduce((s, c) => s + c.width, 0) + gap * (lbStack.length - 1);
+    const out = document.createElement("canvas");
+    out.width = totalW; out.height = maxH;
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, totalW, maxH);
+    let x = 0;
+    for (const c of lbStack) {
+      ctx.drawImage(c, x, Math.round((maxH - c.height) / 2));
+      x += c.width + gap;
+    }
+    lbPushUndo();
+    lbRestoreCanvas(out);
+    lbStack = [];
+    const sb = $("lb-stack"); if (sb) sb.textContent = "+Crop";
+    toast("Combined crops side-by-side");
+  }
+  function lbExportBlob(cb) {
+    if (lbEditing && lbCanvas.width) {
+      lbCanvas.toBlob((blob) => cb(blob, "edited_" + Date.now() + ".png"), "image/png");
+    } else {
+      const p = lightboxEl.dataset.path;
+      fetch(fileUrl(p)).then((r) => r.blob()).then((b) => cb(b, (p.split("/").pop() || "image.png"))).catch(() => cb(null, ""));
+    }
+  }
   function openLightbox(path) {
-    $("lightbox-img").src = fileUrl(path);
+    lbSetEditing(false);
+    lbImg.src = fileUrl(path);
     $("lightbox-cap").textContent = path.split("/").pop();
     lightboxEl.dataset.path = path;
     $("lightbox-dl").innerHTML = shareIco() + esc(t("分享"));
@@ -1172,16 +1262,121 @@ if (/[?&](t|k)=/.test(location.search) || /[#&]k=/.test(location.hash)) history.
   }
   function closeLightbox() {
     if (lightboxEl.classList.contains("hidden")) return;
+    lbSetEditing(false);
+    lbHistory = []; lbStack = [];
     MO.hide(lightboxEl, "mo-out-fade", 170, () => {
       if (lightboxEl.classList.contains("hidden")) {
-        $("lightbox-img").removeAttribute("src");
+        lbImg.removeAttribute("src");
         lightboxEl.dataset.path = "";
       }
     });
   }
+  if (lbCanvas) {
+    lbCanvas.addEventListener("pointerdown", (e) => {
+      if (!lbEditing) return;
+      e.preventDefault();
+      lbCanvas.setPointerCapture(e.pointerId);
+      const pt = lbCanvasRect(e);
+      lbDrag = { sx: pt.ix, sy: pt.iy, dsx: pt.dx, dsy: pt.dy, stageRect: $("lb-stage").getBoundingClientRect(), cRect: pt.r };
+      const ox = pt.r.left - lbDrag.stageRect.left, oy = pt.r.top - lbDrag.stageRect.top;
+      lbSel.style.left = (ox + pt.dx) + "px"; lbSel.style.top = (oy + pt.dy) + "px";
+      lbSel.style.width = "0px"; lbSel.style.height = "0px";
+      lbSel.classList.remove("hidden");
+    });
+    lbCanvas.addEventListener("pointermove", (e) => {
+      if (!lbDrag) return;
+      const pt = lbCanvasRect(e);
+      const x0 = Math.min(lbDrag.dsx, pt.dx), y0 = Math.min(lbDrag.dsy, pt.dy);
+      const w = Math.abs(pt.dx - lbDrag.dsx), h = Math.abs(pt.dy - lbDrag.dsy);
+      const ox = pt.r.left - lbDrag.stageRect.left, oy = pt.r.top - lbDrag.stageRect.top;
+      lbSel.style.left = (ox + x0) + "px"; lbSel.style.top = (oy + y0) + "px";
+      lbSel.style.width = w + "px"; lbSel.style.height = h + "px";
+    });
+    lbCanvas.addEventListener("pointerup", (e) => {
+      if (!lbDrag) return;
+      const pt = lbCanvasRect(e);
+      const x = Math.min(lbDrag.sx, pt.ix), y = Math.min(lbDrag.sy, pt.iy);
+      const w = Math.abs(pt.ix - lbDrag.sx), h = Math.abs(pt.iy - lbDrag.sy);
+      lbDrag = null;
+      lbSel.classList.add("hidden");
+      if (w < 8 || h < 8) return;
+      const ctx = lbCanvas.getContext("2d");
+      if (lbTool === "white") {
+        lbPushUndo(); ctx.fillStyle = "#ffffff"; ctx.fillRect(x, y, w, h);
+      } else if (lbTool === "color") {
+        lbPushUndo(); ctx.fillStyle = ($("lb-color")?.value || "#111111"); ctx.fillRect(x, y, w, h);
+      } else if (lbTool === "blur") {
+        lbPushUndo(); lbApplyBlur(ctx, x, y, w, h);
+      } else if (lbTool === "crop") {
+        const out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(w)); out.height = Math.max(1, Math.round(h));
+        out.getContext("2d").drawImage(lbCanvas, x, y, w, h, 0, 0, out.width, out.height);
+        if (lbStack.length > 0 && lbStack.length < 2) {
+          lbStack.push(out);
+          lbCombineStack();
+        } else {
+          lbPushUndo();
+          lbRestoreCanvas(out);
+        }
+      }
+    });
+  }
+  lbEditBar?.addEventListener("click", (e) => {
+    const tbtn = e.target.closest("[data-tool]");
+    if (tbtn) {
+      lbTool = tbtn.dataset.tool;
+      lbEditBar.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b === tbtn));
+      return;
+    }
+    if (e.target.id === "lb-undo" && lbHistory.length) { lbRestoreCanvas(lbHistory.pop()); return; }
+    if (e.target.id === "lb-reset") { lbResetToOrig(); return; }
+    if (e.target.id === "lb-stack") {
+      if (lbStack.length === 0) {
+        const c = document.createElement("canvas");
+        c.width = lbCanvas.width; c.height = lbCanvas.height;
+        c.getContext("2d").drawImage(lbCanvas, 0, 0);
+        lbStack.push(c);
+        e.target.textContent = "Pick 2nd";
+        lbTool = "crop";
+        lbEditBar.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === "crop"));
+        lbResetToOrig();
+        toast("Now drag the 2nd crop area to join side-by-side");
+      } else {
+        lbCombineStack();
+      }
+      return;
+    }
+    if (e.target.id === "lb-attach") {
+      lbExportBlob(async (blob, name) => {
+        if (!blob) return toast("Could not export image", true);
+        const f = new File([blob], name, { type: "image/png" });
+        if (typeof uploadFiles === "function") { await uploadFiles([f]); closeLightbox(); }
+      });
+    }
+  });
   lightboxEl.addEventListener("click", (e) => {
-    if (e.target === lightboxEl || e.target.id === "lightbox-close") closeLightbox();
+    if (e.target === lightboxEl || e.target === $("lb-stage") || e.target.id === "lightbox-close") closeLightbox();
     if (e.target.closest("#lightbox-dl")) shareFile(lightboxEl.dataset.path);
+    if (e.target.id === "lightbox-edit") lbSetEditing(!lbEditing);
+    if (e.target.id === "lightbox-open") {
+      const p = lightboxEl.dataset.path;
+      if (p) openPath(p);
+    }
+    if (e.target.id === "lightbox-save") {
+      if (lbEditing) {
+        lbExportBlob(async (blob, name) => {
+          if (!blob) return toast("Save failed", true);
+          const f = new File([blob], name, { type: "image/png" });
+          const res = typeof uploadFiles === "function" ? await uploadFiles([f], { insert: false }) : [];
+          if (res && res[0] && canSaveAs()) saveAs(res[0].path, "image/png");
+          else toast("Saved edited image to uploads");
+        });
+      } else {
+        const p = lightboxEl.dataset.path;
+        if (p && canSaveAs()) saveAs(p, "image/png");
+        else if (p) { const a = document.createElement("a"); a.href = fileUrl(p); a.download = p.split("/").pop() || "image.png"; a.click(); }
+      }
+    }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !lightboxEl.classList.contains("hidden")) {

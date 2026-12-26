@@ -10,7 +10,7 @@
     if (!sid) return;
     try {
       const r = await api("/api/bookmarks?session=" + encodeURIComponent(sid));
-      if (ok() && view.sessionId === sid) { BMK.items = r.items || []; paintMarks(); }
+      if (ok() && view.sessionId === sid) { BMK.items = r.items || []; paintMarks(); paintPins(); }
     } catch {}
   }
   const isUserMsg = (msg) => msg.classList.contains("user");
@@ -160,32 +160,133 @@
   }
   const lastReadOf = (sid) => { const r = lrMap()[sid]; return r && r.uuid ? { uuid: r.uuid, para: r.para || 0, off: r.off || 0, quiet: true } : null; };
 
-  // ── 侧栏「书签」页 ──
+  // ── 侧栏「Bookmarks / Pins」页（带自定义文件夹） ──
+  const PIN_KEY = "cc.pins";
+  const BM_FOLDERS_KEY = "cc.bmFolders";
+  const PIN_FOLDERS_KEY = "cc.pinFolders";
+  const BM_ASSIGN_KEY = "cc.bmAssign";
+  const readJsonLS = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k) || ""); return v ?? fb; } catch { return fb; } };
+  const writeJsonLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const loadPinsAll = () => { const v = readJsonLS(PIN_KEY, []); return Array.isArray(v) ? v : []; };
+  const savePinsAll = (v) => writeJsonLS(PIN_KEY, v);
+  const getFolders = (mode) => { const v = readJsonLS(mode === "pin" ? PIN_FOLDERS_KEY : BM_FOLDERS_KEY, []); return Array.isArray(v) ? v : []; };
+  const setFolders = (mode, v) => writeJsonLS(mode === "pin" ? PIN_FOLDERS_KEY : BM_FOLDERS_KEY, v);
+  const getAssign = () => { const v = readJsonLS(BM_ASSIGN_KEY, {}); return v && typeof v === "object" ? v : {}; };
+  const setAssign = (v) => writeJsonLS(BM_ASSIGN_KEY, v);
+  let bmViewMode = "bm";       // "bm" | "pin"
+  let bmFolderFilter = "__all";
+
+  function pinKeyOf(msg) {
+    const sid = view.sessionId || "";
+    const uu = msgUuids(msg)[0] || "";
+    const txt = (isUserMsg(msg) ? (userTextOf.get(msg) || "") : (msg.querySelector(".bubble")?.innerText || "")).trim().slice(0, 120);
+    return sid + "|" + (uu || txt);
+  }
+  function paintPins(root) {
+    const pins = loadPinsAll();
+    const keySet = new Set(pins.map((p) => p.key));
+    for (const btn of (root || chatEl).querySelectorAll('.msg-acts button[data-a="pin"]')) {
+      const msg = btn.closest(".msg-acts")?.parentElement;
+      if (!msg) continue;
+      btn.classList.toggle("on", keySet.has(pinKeyOf(msg)));
+    }
+  }
+  function togglePin(msg) {
+    const sid = view.sessionId || "";
+    const key = pinKeyOf(msg);
+    const pins = loadPinsAll();
+    const idx = pins.findIndex((p) => p.key === key);
+    if (idx >= 0) {
+      pins.splice(idx, 1);
+      savePinsAll(pins);
+      paintPins(msg);
+      toast("Unpinned");
+      return;
+    }
+    const user = isUserMsg(msg);
+    const uu = msgUuids(msg)[0] || "";
+    const raw = user ? (userTextOf.get(msg) || "") : (msg.querySelector(".bubble")?.innerText || "");
+    const title = ((state.sessions || []).find((s) => s.id === sid) || {}).title || "";
+    pins.unshift({
+      id: "pin_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      key, sid, uuid: uu, title, role: user ? "user" : "assistant",
+      excerpt: raw.trim().slice(0, 140),
+      at: Number(msg.dataset.ts) || Date.now(),
+      folder: "",
+    });
+    savePinsAll(pins);
+    paintPins(msg);
+    const b = msg.querySelector(':scope > .msg-acts button[data-a="pin"]');
+    if (b) MO.play(b, "mo-tick", 900);
+    toast("Pinned");
+  }
+
   const BM_DEL = '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>';
   async function loadBookmarks() {
     const box = $("tab-bookmarks"), ok = latest("bookmarks");
-    let r;
-    try { r = await api("/api/bookmarks"); }
-    catch (e) {
-      if (!ok()) return;
-      if (box._items) toast(e.message, true);
-      else box.innerHTML = `<div class="panel">${emptyRow(e.message)}</div>`;
+    let bmItems = [];
+    let warn = "";
+    if (bmViewMode === "bm") {
+      try {
+        const r = await api("/api/bookmarks");
+        if (!ok()) return;
+        bmItems = (r.items || []).sort((a, b) => b.at - a.at);
+        if (r.unreadable) warn = `<div class="tiny" style="margin:0 0 10px;color:var(--warn)">${esc(t("部分会话目录暂时无法读取，相关书签已保留。"))}</div>`;
+      } catch (e) {
+        if (!ok()) return;
+        if (box._items) toast(e.message, true);
+        else box.innerHTML = `<div class="panel">${emptyRow(e.message)}</div>`;
+        return;
+      }
+    }
+    const pins = loadPinsAll().sort((a, b) => b.at - a.at);
+    const assign = getAssign();
+    const folders = getFolders(bmViewMode);
+    if (bmFolderFilter !== "__all" && bmFolderFilter !== "__none" && !folders.includes(bmFolderFilter)) bmFolderFilter = "__all";
+
+    const allList = bmViewMode === "bm" ? bmItems : pins;
+    const filtered = allList.filter((it) => {
+      const f = bmViewMode === "bm" ? (assign[it.id] || "") : (it.folder || "");
+      if (bmFolderFilter === "__all") return true;
+      if (bmFolderFilter === "__none") return !f;
+      return f === bmFolderFilter;
+    });
+
+    setPageSub("bookmarks", `${bmItems.length} BM · ${pins.length} Pin`);
+    const tabsHtml = `<div class="bm-tabs">
+      <button type="button" class="bm-tab${bmViewMode === "bm" ? " on" : ""}" data-bmtab="bm">Bookmarks (${bmItems.length})</button>
+      <button type="button" class="bm-tab${bmViewMode === "pin" ? " on" : ""}" data-bmtab="pin">Pins (${pins.length})</button>
+    </div>`;
+    const foldersHtml = `<div class="bm-folders">
+      <button type="button" class="bm-fchip${bmFolderFilter === "__all" ? " on" : ""}" data-bmf="__all">All</button>
+      <button type="button" class="bm-fchip${bmFolderFilter === "__none" ? " on" : ""}" data-bmf="__none">No folder</button>
+      ${folders.map((fn) => `<button type="button" class="bm-fchip${bmFolderFilter === fn ? " on" : ""}" data-bmf="${esc(fn)}">${esc(fn)}</button>`).join("")}
+      <button type="button" class="bm-fchip" data-bmnew="1">+ Folder</button>
+    </div>`;
+
+    if (!filtered.length) {
+      box.innerHTML = tabsHtml + foldersHtml + warn + `<div class="panel">${emptyRow(bmViewMode === "bm" ? "No bookmarks yet. Tap the bookmark icon under any message." : "No pins yet. Tap the pin icon under any message.")}</div>`;
+      box._items = allList;
       return;
     }
-    if (!ok()) return;
-    const items = (r.items || []).sort((a, b) => b.at - a.at);
-    setPageSub("bookmarks", t("{n} 个", { n: items.length }));
-    const warn = r.unreadable ? `<div class="tiny" style="margin:0 0 10px;color:var(--warn)">${esc(t("部分会话目录暂时无法读取，相关书签已保留。"))}</div>` : "";
-    if (!items.length) { box.innerHTML = warn + `<div class="panel">${emptyRow(t("暂无书签。点击消息下方的书签图标即可添加。"))}</div>`; box._items = []; return; }
-    // 按会话分组，组的先后看组里最新的那个
     const groups = new Map();
-    for (const b of items) { if (!groups.has(b.sid)) groups.set(b.sid, []); groups.get(b.sid).push(b); }
+    for (const b of filtered) { const gKey = b.sid || "_"; if (!groups.has(gKey)) groups.set(gKey, []); groups.get(gKey).push(b); }
     const titleOf = (sid, fb) => ((state.sessions || []).find((s) => s.id === sid) || {}).title || fb || t("（无标题）");
-    box.innerHTML = warn + [...groups].map(([sid, bs]) => `<div class="pj-sec"><span class="grow">${esc(titleOf(sid, bs[0].title))}</span></div>
-      <div class="panel">${bs.map((b) => `<div class="row pj-row bm-row" data-bm="${esc(b.id)}"><div class="grow"><div class="t1 bm-ex">${esc(b.excerpt || "…")}</div>
-        <div class="muted pj-sub">${esc((b.role === "user" ? t("提问") : t("回复")) + " · " + relTime(b.at))}</div></div>
-        <button class="bm-del" data-del="${esc(b.id)}" aria-label="${esc(t("删除"))}"><svg viewBox="0 0 24 24">${BM_DEL}</svg></button></div>`).join("")}</div>`).join("");
-    box._items = items;
+    const folderSelHtml = (id, cur) => `<select class="bm-fsel" data-move="${esc(id)}" aria-label="Folder">
+      <option value=""${!cur ? " selected" : ""}>Folder…</option>
+      ${folders.map((fn) => `<option value="${esc(fn)}"${cur === fn ? " selected" : ""}>${esc(fn)}</option>`).join("")}
+    </select>`;
+
+    box.innerHTML = tabsHtml + foldersHtml + warn + [...groups].map(([sid, bs]) => `<div class="pj-sec"><span class="grow">${esc(titleOf(sid, bs[0].title))}</span></div>
+      <div class="panel">${bs.map((b) => {
+        const curF = bmViewMode === "bm" ? (assign[b.id] || "") : (b.folder || "");
+        const tsStr = typeof fmtMsgTime === "function" ? fmtMsgTime(b.at) : relTime(b.at);
+        return `<div class="row pj-row bm-row" data-bm="${esc(b.id)}"><div class="grow"><div class="t1 bm-ex">${esc(b.excerpt || "…")}</div>
+          <div class="muted pj-sub">${esc((b.role === "user" ? "You" : "Claude") + " · " + tsStr + (curF ? " · " + curF : ""))}</div></div>
+          ${folderSelHtml(b.id, curF)}
+          <button class="bm-del" data-del="${esc(b.id)}" aria-label="${esc(t("删除"))}"><svg viewBox="0 0 24 24">${BM_DEL}</svg></button></div>`;
+      }).join("")}</div>`).join("");
+    box._items = allList;
   }
   /** 删掉一条：那行往旁边滑走淡掉，重画后其余的行从原位置顺势挪到新位置（只动 transform，不动高度） */
   async function bmDropRow(row) {
@@ -201,18 +302,52 @@
       if (Math.abs(dy) > .5) MO.spring(el, "snap", (p) => ({ transform: `translateY(${dy * (1 - p)}px)` }));
     }
   }
+  $("tab-bookmarks").addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-move]");
+    if (!sel) return;
+    e.stopPropagation();
+    const id = sel.dataset.move, fn = sel.value;
+    if (bmViewMode === "bm") {
+      const a = getAssign();
+      if (fn) a[id] = fn; else delete a[id];
+      setAssign(a);
+    } else {
+      const pins = loadPinsAll();
+      const it = pins.find((x) => x.id === id);
+      if (it) { it.folder = fn; savePinsAll(pins); }
+    }
+    loadBookmarks();
+  });
   $("tab-bookmarks").addEventListener("click", async (e) => {
+    if (e.target.closest("select")) return;
+    const tb = e.target.closest("[data-bmtab]");
+    if (tb) { bmViewMode = tb.dataset.bmtab; bmFolderFilter = "__all"; return loadBookmarks(); }
+    const fb = e.target.closest("[data-bmf]");
+    if (fb) { bmFolderFilter = fb.dataset.bmf; return loadBookmarks(); }
+    if (e.target.closest("[data-bmnew]")) {
+      const name = (prompt("New folder name:") || "").trim().slice(0, 32);
+      if (!name) return;
+      const list = getFolders(bmViewMode);
+      if (!list.includes(name)) { list.push(name); setFolders(bmViewMode, list); }
+      bmFolderFilter = name;
+      return loadBookmarks();
+    }
     const box = $("tab-bookmarks"), items = box._items || [];
     const d = e.target.closest("[data-del]");
     if (d) {
       if (d.disabled) return;
       d.disabled = true;
-      try { await post("/api/bookmarks/del", { id: d.dataset.del }); } catch (err) { d.disabled = false; return toast(err.message, true); }
-      BMK.items = BMK.items.filter((b) => b.id !== d.dataset.del); paintMarks();
+      if (bmViewMode === "bm") {
+        try { await post("/api/bookmarks/del", { id: d.dataset.del }); } catch (err) { d.disabled = false; return toast(err.message, true); }
+        BMK.items = BMK.items.filter((b) => b.id !== d.dataset.del); paintMarks();
+      } else {
+        savePinsAll(loadPinsAll().filter((p) => p.id !== d.dataset.del));
+        paintPins();
+      }
       return bmDropRow(d.closest("[data-bm]"));
     }
     const row = e.target.closest("[data-bm]"); if (!row) return;
     const b = items.find((x) => x.id === row.dataset.bm); if (!b) return;
     closeDrawer();
-    openSession(b.sid, null, { uuid: b.uuid, off: b.off, para: b.para });
+    if (b.sid) openSession(b.sid, null, b.uuid ? { uuid: b.uuid, off: b.off, para: b.para } : null);
   });

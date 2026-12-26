@@ -629,8 +629,11 @@
     if (!hasText && sys) return;
     const acts = document.createElement("div");
     acts.className = "msg-acts";
+    const tsVal = Number(msgEl.dataset.ts) || Date.now();
+    msgEl.dataset.ts = String(tsVal);
     acts.innerHTML = (hasText ? actBtn("copy", t("复制")) + actBtn("share", t("转发")) : "") +
-      (sys ? "" : (hasText ? actBtn("fork", t("从这里分叉")) + actBtn("mark", t("书签")) : "") + actBtn("del", t("删除")));
+      (sys ? "" : (hasText ? actBtn("fork", t("从这里分叉")) + actBtn("mark", t("书签")) + actBtn("pin", "Pin") : "") + actBtn("del", t("删除"))) +
+      `<span class="msg-ts">${esc(fmtMsgTime(tsVal))}</span>`;
     acts.addEventListener("click", (e) => {
       const a = e.target.closest("button")?.dataset.a, text = getText();
       if (a === "copy") copyText(text).then((ok) => toast(ok ? t("已复制") : t("复制失败"), !ok));
@@ -641,9 +644,11 @@
       }
       if (a === "fork") forkFrom(msgEl);
       if (a === "mark") toggleMark(msgEl);
+      if (a === "pin") { if (typeof togglePin === "function") togglePin(msgEl); }
       if (a === "del") deleteMsg(msgEl, "bot");
     });
     msgEl.appendChild(acts);
+    if (typeof paintPins === "function") paintPins(msgEl);
   }
 
   // 实时气泡起初没有 uuid。只要还有在跑 / 失败 / 被停的轮次，DOM 里的 after 就不能证明它对应记录里的第几条同文消息。

@@ -158,11 +158,17 @@
     fork: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10"/><path d="M18 9c0 5-7 4-11.2 8.6"/>',
     rewind: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>',
     mark: '<path d="M7 3.5h10a1 1 0 0 1 1 1V20l-6-4.2L6 20V4.5a1 1 0 0 1 1-1z"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     del: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>',
   };
   // 消息底下按钮行里藏哪几个（0.4.20，设置 → 通用 → 消息下面的按钮；存 ccapp-ui.json 的 msgActs = { user: [...], bot: [...] }）。
   // 只用一段样式藏起来，不改渲染：长对话里成百上千个按钮行不用重画
-  const ACTS = { user: ["copy", "resend", "rewind", "mark", "del"], bot: ["copy", "share", "fork", "mark", "del"] };
+  const ACTS = { user: ["copy", "resend", "rewind", "mark", "pin", "del"], bot: ["copy", "share", "fork", "mark", "pin", "del"] };
+  function fmtMsgTime(ms) {
+    const d = ms ? new Date(ms) : new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
   function msgActsHidden() {
     const v = uiGet("msgActs") || {}, ok = (w, a) => (Array.isArray(a) ? a.filter((k) => ACTS[w].includes(k)) : []);
     return { user: ok("user", v.user), bot: ok("bot", v.bot) };
@@ -303,18 +309,39 @@
     }
     const acts = document.createElement("div");
     acts.className = "msg-acts";
-    acts.innerHTML = actBtn("copy", t("复制")) + actBtn("resend", t("重发")) + actBtn("rewind", t("回退到这里")) + actBtn("mark", t("书签")) + actBtn("del", t("删除"));
+    const tsVal = Number(b.parentElement.dataset.ts) || Date.now();
+    b.parentElement.dataset.ts = String(tsVal);
+    acts.innerHTML = actBtn("copy", t("复制")) + actBtn("resend", t("重发")) + actBtn("rewind", t("回退到这里")) + actBtn("mark", t("书签")) + actBtn("pin", "Pin") + actBtn("del", t("删除")) + `<span class="msg-ts">${esc(fmtMsgTime(tsVal))}</span>`;
     acts.addEventListener("click", (e) => {
       const a = e.target.closest("button")?.dataset.a;
       // 复制只要说的话：附件那几行 @/data/user/0/…/uploads/… 是给模型读文件用的，粘到别处只是一串长路径（群友 10-31）。
-      // 只发了附件没打字的，才照原样复制路径；重发照旧带上附件
+      // 只发了附件没打字的，才照原样复制路径；重发把正文和附件拆开，不再把 @/data/... 塞进输入框
       if (a === "copy") copyText(body.trim() || text).then((ok) => toast(ok ? t("已复制") : t("复制失败"), !ok));
-      if (a === "resend") { inputEl.value = text; autoGrow(); inputEl.focus(); draftPersistSoon(); }   // 程序性放回也要落盘（UIFS-008）
+      if (a === "resend") {
+        inputEl.value = body.trim();
+        if (refs && refs.length && typeof state !== "undefined") {
+          state.attachments = Array.isArray(state.attachments) ? state.attachments : [];
+          for (const rf of refs) {
+            if (!rf || !rf.p || state.attachments.some((x) => x && x.path === rf.p)) continue;
+            state.attachments.push({ path: rf.p, name: rf.p.split("/").pop() || "file", size: 0, big: !!rf.big, kind: IMG_RE.test(rf.p) ? "image" : "other" });
+          }
+          if (typeof renderAttachments === "function") renderAttachments();
+        }
+        autoGrow(); draftPersistSoon();
+        if (!isBusy() && (inputEl.value.trim() || (state.attachments && state.attachments.length))) {
+          if (typeof send === "function") send();
+        } else {
+          inputEl.focus();
+          toast("Ready to resend");
+        }
+      }
       if (a === "rewind") rewindTo(b.parentElement);
       if (a === "mark") toggleMark(b.parentElement);
+      if (a === "pin") { if (typeof togglePin === "function") togglePin(b.parentElement); }
       if (a === "del") deleteMsg(b.parentElement, "user");
     });
     b.parentElement.appendChild(acts);
+    if (typeof paintPins === "function") paintPins(b.parentElement);
     return b;
   }
 
