@@ -96,7 +96,7 @@
     c.fillStyle = glow; c.fillRect(0, 0, W, H);
     c.textBaseline = "alphabetic";
     let y = P + 34;
-    text("cccodroid · " + t("使用月报"), P, y, font(500, 30), FG2);
+    text("My Claude · " + t("使用月报"), P, y, font(500, 30), FG2);
     // 导出才有：右上角 头像 + 昵称（和标题同一行）
     if (who) {
       const R0 = 34, cx = W - P - R0, cy = y - 11;

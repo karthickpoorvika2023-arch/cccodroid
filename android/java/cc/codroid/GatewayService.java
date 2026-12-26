@@ -150,9 +150,9 @@ public class GatewayService extends Service {
         boolean pending = PrivateBackup.hasPending(this);
         if (pending && !PrivateBackup.committedOnly(this)) {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            nm.createNotificationChannel(new NotificationChannel(CH, "cccodroid", NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel(CH, "My Claude", NotificationManager.IMPORTANCE_LOW));
             Notification n = new Notification.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                .setContentTitle("cccodroid").setContentText("cccodroid").setOngoing(true).build();
+                .setContentTitle("My Claude").setContentText("My Claude").setOngoing(true).build();
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, 0x40000000); else startForeground(1, n);
             stopSelf(); return;
         }
@@ -1052,7 +1052,7 @@ public class GatewayService extends Service {
             PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("cccodroid")
+            .setContentTitle("My Claude")
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setOngoing(true)

@@ -55,7 +55,7 @@ final class Updater {
 
     final Context ctx;
     final Env env;
-    private final Item app = new Item("app", "cccodroid"), devkit = new Item("devkit", "开发工具包"), claude = new Item("claude", "Claude Code");
+    private final Item app = new Item("app", "My Claude"), devkit = new Item("devkit", "开发工具包"), claude = new Item("claude", "Claude Code");
     private volatile boolean checking;
     private volatile boolean checkedOnce;
     private volatile String lastError = "";

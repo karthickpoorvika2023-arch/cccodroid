@@ -30,7 +30,7 @@ public final class PrivateBackupService extends Service {
         nm.createNotificationChannel(new NotificationChannel("private-backup", Tr.t("导入并恢复私有备份"), NotificationManager.IMPORTANCE_LOW));
         Notification n = new Notification.Builder(this, "private-backup")
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("cccodroid").setContentText(Tr.t("正在切换恢复后的私有数据…")).setOngoing(true).build();
+            .setContentTitle("My Claude").setContentText(Tr.t("正在切换恢复后的私有数据…")).setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(94, n, 0x40000000 /* FOREGROUND_SERVICE_TYPE_SPECIAL_USE */);
         else startForeground(94, n);
     }
