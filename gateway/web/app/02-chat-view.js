@@ -200,6 +200,8 @@
   // 发送时附件以「@路径」接在末尾（claude 靠它读文件）。气泡里不露这串前缀：末尾那段纯 @路径 拆出来，
   // 图片画成缩略图、别的文件画成小卡片；复制 / 重发仍用原文
   const IMG_RE = /\.(png|jpe?g|gif|webp|bmp|avif|heic)$/i;
+  const AUDIO_RE = /\.(m4a|mp3|wav|ogg|aac|opus|flac)$/i;
+  const VIDEO_RE = /\.(mp4|mov|webm|mkv|3gp)$/i;
   // 大附件（超过 BIG_ATT）不写成 @路径（claude 会整份读进上下文），写成「[附件：路径 · 大小，…]」只给路径，
   // 气泡里照样画成文件卡片（不出缩略图）
   //   认准后面那段固定文字（05-composer.js attRef），路径按最短匹配取：文件名里带「 · 」「]」也不截错
@@ -265,9 +267,19 @@
   }
   function refsHtml(refs) {
     const FILE = '<svg class="ui-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-    return `<div class="u-refs">${refs.map(({ p, big }) => !big && IMG_RE.test(p)
-      ? `<button class="u-ref img" data-p="${esc(p)}"><img src="${fileUrl(p)}" alt="" loading="lazy" decoding="async"></button>`
-      : `<button class="u-ref" data-p="${esc(p)}">${FILE}<span>${esc(p.split("/").pop())}</span></button>`).join("")}</div>`;
+    return `<div class="u-refs">${refs.map(({ p, big }) => {
+      const name = esc(p.split("/").pop());
+      if (!big && IMG_RE.test(p)) {
+        return `<button class="u-ref img" data-p="${esc(p)}"><img src="${fileUrl(p)}" alt="" loading="lazy" decoding="async"></button>`;
+      }
+      if (AUDIO_RE.test(p)) {
+        return `<div class="u-ref media audio" data-p="${esc(p)}"><div class="u-media-head"><span>${name}</span><button type="button" class="u-media-open" data-p="${esc(p)}">↗</button></div><audio controls preload="metadata" src="${fileUrl(p)}"></audio></div>`;
+      }
+      if (VIDEO_RE.test(p)) {
+        return `<div class="u-ref media video" data-p="${esc(p)}"><video controls playsinline preload="metadata" src="${fileUrl(p)}"></video><div class="u-media-head"><span>${name}</span><button type="button" class="u-media-open" data-p="${esc(p)}">↗</button></div></div>`;
+      }
+      return `<button class="u-ref" data-p="${esc(p)}">${FILE}<span>${name}</span></button>`;
+    }).join("")}</div>`;
   }
   function renderUser(text, parent, uuid) {
     const b = mkMsg("user", null, parent);
@@ -282,7 +294,10 @@
       b.insertAdjacentHTML("beforebegin", refsHtml(refs));
       if (!body) b.classList.add("hidden");
       b.parentElement.querySelector(".u-refs").addEventListener("click", (e) => {
-        const r = e.target.closest(".u-ref"); if (!r) return;
+        const openBtn = e.target.closest(".u-media-open");
+        if (openBtn) { openPath(openBtn.dataset.p); return; }
+        const r = e.target.closest(".u-ref");
+        if (!r || r.classList.contains("media")) return;
         r.classList.contains("img") ? openLightbox(r.dataset.p) : openPath(r.dataset.p);
       });
     }

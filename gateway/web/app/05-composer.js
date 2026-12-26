@@ -591,14 +591,19 @@
     try { list.length ? sessionStorage.setItem(ATT_KEY, JSON.stringify(list)) : sessionStorage.removeItem(ATT_KEY); } catch {}
     draftPersistSoon();
     attachStrip.classList.toggle("hidden", !list.length);
-    attachStrip.innerHTML = list.map((a, i) => `
-      <div class="att" data-i="${i}">
-        ${a.kind === "image" && !isBigAtt(a)
-          ? `<img src="${fileUrl(a.path)}" alt="">`
-          : `<span class="att-ico">${esc((a.name.split(".").pop() || "?").slice(0, 4))}</span>`}
-        <span class="att-name">${esc(a.name)}</span>
-        <button class="att-x" aria-label="${t("移除")}">${uiI("x")}</button>
-      </div>`).join("");
+    attachStrip.innerHTML = list.map((a, i) => {
+      const nm = a.name || a.path || "";
+      if (a.kind === "image" && !isBigAtt(a)) {
+        return `<div class="att" data-i="${i}"><img src="${fileUrl(a.path)}" alt=""><span class="att-name">${esc(a.name)}</span><button class="att-x" aria-label="${t("移除")}">${uiI("x")}</button></div>`;
+      }
+      if (/\.(m4a|mp3|wav|ogg|aac|opus|flac)$/i.test(nm)) {
+        return `<div class="att att-media att-audio" data-i="${i}"><audio controls preload="metadata" src="${fileUrl(a.path)}"></audio><span class="att-name">${esc(a.name)}</span><button class="att-x" aria-label="${t("移除")}">${uiI("x")}</button></div>`;
+      }
+      if (/\.(mp4|mov|webm|mkv|3gp)$/i.test(nm)) {
+        return `<div class="att att-media att-video" data-i="${i}"><video controls playsinline preload="metadata" src="${fileUrl(a.path)}"></video><span class="att-name">${esc(a.name)}</span><button class="att-x" aria-label="${t("移除")}">${uiI("x")}</button></div>`;
+      }
+      return `<div class="att" data-i="${i}"><span class="att-ico">${esc((a.name.split(".").pop() || "?").slice(0, 4))}</span><span class="att-name">${esc(a.name)}</span><button class="att-x" aria-label="${t("移除")}">${uiI("x")}</button></div>`;
+    }).join("");
     syncInterject();
     attachStrip.querySelectorAll(".att").forEach((el) => {
       const a = list[Number(el.dataset.i)];

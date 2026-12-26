@@ -2073,7 +2073,54 @@ public class MainActivity extends Activity {
             @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo o) {
                 android.view.inputmethod.InputConnection ic = super.onCreateInputConnection(o);
                 imeNoConn = ic == null;
-                return ic;
+                if (ic == null) return null;
+                o.contentMimeTypes = new String[]{"image/png", "image/jpeg", "image/webp", "image/gif", "audio/*", "video/*"};
+                return new android.view.inputmethod.InputConnectionWrapper(ic, false) {
+                    @Override public boolean commitContent(android.view.inputmethod.InputContentInfo info, int flags, Bundle opts) {
+                        if (info == null) return false;
+                        final boolean grant = (flags & android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) != 0;
+                        if (grant) {
+                            try { info.requestPermission(); } catch (Exception e) { return false; }
+                        }
+                        final Uri uri = info.getContentUri();
+                        final android.content.ClipDescription desc = info.getDescription();
+                        new Thread(() -> {
+                            try {
+                                String mime = (desc != null && desc.getMimeTypeCount() > 0) ? desc.getMimeType(0) : getContentResolver().getType(uri);
+                                if (mime == null) mime = "";
+                                String ext = mime.contains("jpeg") || mime.contains("jpg") ? ".jpg"
+                                    : mime.contains("webp") ? ".webp"
+                                    : mime.contains("gif") ? ".gif"
+                                    : mime.contains("mp4") ? ".mp4"
+                                    : mime.contains("webm") ? ".webm"
+                                    : mime.contains("mpeg") || mime.contains("mp3") ? ".mp3"
+                                    : mime.contains("m4a") || mime.contains("audio/mp4") ? ".m4a"
+                                    : mime.contains("wav") ? ".wav"
+                                    : ".png";
+                                File dir = new File(env.workspace(), "uploads");
+                                dir.mkdirs();
+                                String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
+                                File out = new File(dir, "paste_" + ts + ext);
+                                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                                     java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                                    if (in == null) throw new java.io.IOException("no input stream");
+                                    byte[] buf = new byte[8192]; int n;
+                                    while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                                }
+                                if (out.length() > 0) {
+                                    toPage("ccapp-attach", out.getPath());
+                                } else {
+                                    out.delete();
+                                }
+                            } catch (Exception e) {
+                                android.util.Log.w("cccodroid", "commitContent paste failed", e);
+                            } finally {
+                                if (grant) { try { info.releasePermission(); } catch (Exception ignored) {} }
+                            }
+                        }, "ime-paste").start();
+                        return true;
+                    }
+                };
             }
         };
         WebSettings s = web.getSettings();
